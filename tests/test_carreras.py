@@ -122,6 +122,14 @@ class NewsTest(unittest.TestCase):
     def test_forgets_races_already_run(self):
         self.assertEqual(c.remember([{"race": c.asdict(race(day="2026-12-01")), "on_sale": True}], [], TODAY), [])
 
+    def test_drive(self):
+        self.assertEqual(c.drive_text(117.2, 84), "A 117 km de Toledo · 1 h 25 min en coche")
+        self.assertEqual(c.drive_text(49, 44), "A 49 km de Toledo · 45 min en coche")
+        self.assertEqual(c.drive_text(150, 118), "A 150 km de Toledo · 2 h en coche")
+        r = race(drive="A 105 km de Toledo · 1 h 25 min en coche")
+        for body in (c.as_text([r], [], [], TODAY), c.as_html([r], [], [], TODAY)):
+            self.assertIn(r.drive, body)
+
     def test_email_escapes_what_sites_say(self):
         body = c.as_html([race("<script>x</script>", web="https://w.es")], [], [], TODAY)
         self.assertNotIn("<script>", body)

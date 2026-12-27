@@ -31,6 +31,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 STATE = ROOT / "data" / "vistas.json"
+ROUTES = ROOT / "data" / "rutas.json"
+HOME = ("Toledo", 39.8628, -4.0273)  # where the drives start: the city, not an address
 AVILA = json.loads((ROOT / "avila.json").read_text())
 
 # An honest name: a few dozen requests a week, for personal use
@@ -70,6 +72,7 @@ class Race:
     opens: str = ""           # registration dates, ISO
     closes: str = ""
     pages: list[str] = field(default_factory=list)  # where it was found
+    drive: str = ""           # from HOME, by car
 
 
 # ---------- text and dates ----------
@@ -461,6 +464,48 @@ def check_buying(race: Race) -> None:
     race.distances = race.distances or sold.distances
 
 
+# ---------- the drive ----------
+
+def drive_text(km: float, minutes: float) -> str:
+    """"A 117 km de Toledo · 1 h 25 min en coche", to the nearest five minutes"""
+    hours, rest = divmod(max(5, 5 * round(minutes / 5)), 60)
+    length = " ".join(x for x in (f"{hours} h" if hours else "", f"{rest} min" if rest else "") if x)
+    return f"A {round(km)} km de {HOME[0]} · {length} en coche"
+
+
+def route(town: str, zone: str) -> list[float]:
+    """Kilometres and minutes by car from HOME to a town, without traffic: OpenStreetMap's search
+    places it and OSRM works out the way. Both are APIs open to light use, so no robots.txt here."""
+    query = urllib.parse.urlencode({"q": f"{town}, {zone}, España", "format": "jsonv2", "limit": 1,
+                                    "countrycodes": "es", "featureType": "settlement"})
+    places = json.loads(_get(f"https://nominatim.openstreetmap.org/search?{query}"))
+    if not places or plain(zone) not in plain(places[0]["display_name"]):
+        raise ValueError("no se encuentra el lugar")
+    lat, lon = float(places[0]["lat"]), float(places[0]["lon"])
+    found = json.loads(_get(f"https://router.project-osrm.org/route/v1/driving/{HOME[2]},{HOME[1]};{lon},{lat}?overview=false"))
+    return [round(found["routes"][0]["distance"] / 1000, 1), round(found["routes"][0]["duration"] / 60)]
+
+
+def add_drives(races: list[Race]) -> None:
+    """Fills in the drive to each race; each town is looked up only once and kept."""
+    routes = json.loads(ROUTES.read_text()) if ROUTES.exists() else {}
+    failed = set()
+    for race in races:
+        key = f"{plain(race.town)}|{race.zone}"
+        if not race.town or plain(race.town) == plain(HOME[0]) or key in failed:
+            continue
+        if key not in routes:
+            try:
+                routes[key] = route(race.town, race.zone)
+            except Exception as e:  # noqa: BLE001 - the race is announced without it
+                failed.add(key)
+                print(f"Sin ruta a {race.town}: {e}", file=sys.stderr)
+                continue
+        race.drive = drive_text(*routes[key])
+    ROUTES.parent.mkdir(exist_ok=True)
+    ROUTES.write_text(json.dumps(routes, indent=2, ensure_ascii=False))
+
+
 # ---------- what is new ----------
 
 def closed(race: Race, today: str) -> bool:
@@ -533,7 +578,7 @@ def as_text(fresh: list[Race], opened: list[Race], errors: list[str], today: str
     for title, races in sections(fresh, opened):
         lines += [title.upper(), ""]
         for r in races:
-            lines += [r.name, facts(r)] + [x for x in [status(r, today)] if x] + [f"{label}: {url}" for label, url in links(r, today)] + [""]
+            lines += [r.name, facts(r)] + [x for x in (r.drive, status(r, today)) if x] + [f"{label}: {url}" for label, url in links(r, today)] + [""]
     if errors:
         lines += ["No se ha podido consultar:"] + [f"- {e}" for e in errors] + [""]
     return "\n".join(lines)
@@ -548,6 +593,7 @@ def as_html(fresh: list[Race], opened: list[Race], errors: list[str], today: str
             state = status(r, today)
             out.append(f'<div style="border:1px solid #ddd;border-radius:8px;padding:12px 14px;margin:0 0 10px"><b>{esc(r.name)}</b>'
                        f'<div style="margin:4px 0">{esc(facts(r))}</div>'
+                       + (f'<div style="margin:4px 0">{esc(r.drive)}</div>' if r.drive else "")
                        + (f'<div style="margin:4px 0;color:#666">{esc(state)}</div>' if state else "")
                        + " · ".join(f'<a href="{esc(url)}">{esc(label)}</a>' for label, url in links(r, today)) + "</div>")
     if errors:
@@ -611,6 +657,7 @@ def main() -> int:
 
     seen = json.loads(STATE.read_text()) if STATE.exists() and not args.todas else []
     fresh, opened = news(races, seen, today)
+    add_drives(fresh + opened)
     print(as_text(fresh, opened, errors, today) or "Nada nuevo")
     if args.dry_run or args.todas:
         return 0

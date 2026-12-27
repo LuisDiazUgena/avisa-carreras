@@ -1,6 +1,6 @@
 # Avisa carreras
 
-Busca cada semana carreras nuevas en las webs que venden dorsales y en los calendarios, y manda un correo con las que han salido: lugar, fecha, distancia, tipo, enlace para comprar el dorsal y web de la organización.
+Busca cada semana carreras nuevas en las webs que venden dorsales y en los calendarios, y manda un correo con las que han salido: lugar, fecha, distancia, tipo, kilómetros y tiempo en coche desde Toledo, enlace para comprar el dorsal y web de la organización.
 
 | Zona | Qué avisa |
 |---|---|
@@ -35,6 +35,10 @@ El primer correo trae todas las que hay en ese momento.
 La misma carrera vista en varias webs sale una sola vez, con los datos de todas. Las que se venden en otras plataformas (Deporticket, AvaiBook Sports…) llegan por los calendarios.
 
 Se identifica con su nombre, respeta el `robots.txt` de cada web y espera entre consultas; por eso tarda unos minutos. Deporticket y carreraspopulares.com rechazan las consultas automáticas, y no se intenta saltar ese bloqueo.
+
+## El viaje en coche
+
+Los kilómetros y el tiempo se calculan desde el centro de Toledo hasta el pueblo de la carrera, sin contar el tráfico. [Nominatim](https://nominatim.openstreetmap.org) sitúa el pueblo y [OSRM](https://project-osrm.org) calcula la ruta, los dos con datos de © colaboradores de OpenStreetMap. Cada pueblo se consulta una vez y se guarda en `data/rutas.json`. Para salir de otro sitio, cambiar `HOME` en `carreras.py` y borrar ese fichero.
 
 ## Limitaciones
 
